@@ -3,14 +3,36 @@
 A dashboard that imports a project from a Git URL and shows current test coverage
 for unit, integration, accessibility, and end-to-end (e2e) tests. It also shows
 what changes when AI agents generate new tests. The dashboard is intended to
-support multiple languages; the first implementation targets JavaScript and
+support multiple languages; the first implementation targets JavaScript, NextJS and
 TypeScript projects with Vitest, Playwright, and the accessibility tool
 described below. The dashboard and service themselves are written in Python.
 
+## Start the web app
+
+From the repository root, use Python 3.11 or newer. On Windows (PowerShell):
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m shieldsup
+```
+
+On macOS or Linux:
+
+```bash
+python3 -m venv .venv
+./.venv/bin/python -m pip install -e ".[dev]"
+./.venv/bin/python -m shieldsup
+```
+
+Open **http://localhost:8081** in your browser. Keep the terminal running
+while using the dashboard; press `Ctrl+C` to stop it. After the first setup,
+run only the last command to start it again. To use a different port, add
+`--port 8082` to that command and open `http://localhost:8082` instead.
+
 ## Architecture and implementation plan
 
-This is a plan only. The repository currently contains no application, tests, or
-dependencies. The proposed stack is Python 3, with Streamlit for the dashboard
+The proposed stack is Python 3, with Streamlit for the dashboard
 and Python modules for imports, orchestration, and reporting. Use a small SQLite
 database for project and run metadata, and store report artifacts on disk. The
 service runs locally by default; a remote deployment is out of scope for the
@@ -35,21 +57,51 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-Once the application has been scaffolded, install its dependencies and run its
-tests from the activated environment:
+Install its dependencies and run its tests from the activated environment:
 
 ```text
 python -m pip install -e ".[dev]"
 python -m pytest
 ```
 
-The `.[dev]` extra and the pytest suite are planned, not available yet. Keep
-`.venv` out of version control. The dashboard startup command will be documented
-when the application is scaffolded.
+Keep `.venv` out of version control. If you activated the virtual environment,
+you can also start the dashboard with:
+
+```text
+python -m shieldsup
+```
+
+Open `http://localhost:8081`. Use `python -m shieldsup --help` for options
+such as `--port` and `--data-dir`. By default, project metadata is stored in
+`~/.shieldsup/shieldsup.sqlite3`, URL checkouts in `~/.shieldsup/workspaces`,
+and JSON run reports in `~/.shieldsup/artifacts`. Set `SHIELDSUP_DATA_DIR` to
+override this location. Git must be installed to import Git projects. Real
+JavaScript runners are not executed by this scaffold; Node.js and project
+dependencies will be separate prerequisites when those adapters are implemented.
+
+### Current scaffold
+
+The first milestone is available: project import from a Git URL or a local
+directory (optionally with a branch, tag, or commit), project list, per-project
+run history, SQLite persistence, and downloadable JSON reports. URL imports
+and explicit local refs are checked out into the managed workspace; a local
+import without a ref is inspected read-only. The dashboard detects Vitest unit
+and integration scripts/configuration and Playwright configuration; it does not
+yet execute them. The accessibility adapter boundary is present, but `evinced`
+has not been confirmed and no substitute tool is used.
+
+Use **Run baseline inspection** to see configuration and unavailable runner
+statuses, or **Run demo (synthetic data)** to explore category cards and report
+history using the built-in fake adapter. Demo values are explicitly labeled and
+are never project coverage. Missing metrics appear as “Not reported”, distinct
+from a reported zero. A failed test can still have separately reported coverage;
+the status and failures are displayed independently. Real runner execution,
+agent generation, candidate comparison, and approval controls are future
+milestones.
 
 ### 1. Project import and coverage dashboard
 
-- Start a local dashboard at a documented URL (for example, `http://localhost:8501`).
+- Start a local dashboard at a documented URL (for example, `http://localhost:8081`).
 - Accept a Git URL and optionally a ref or local project path. Validate and
   normalize input, identify the project and runner configuration, and show clear
   errors for invalid or inaccessible projects.

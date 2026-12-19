@@ -12,6 +12,10 @@ def test_dashboard_import_demo_and_history(tmp_path: Path, monkeypatch) -> None:
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "shieldsup" / "dashboard.py"))
     app.run()
     assert not app.exception
+    assert app.title[0].value == ":material/shield: shieldsup"
+    assert app.caption[0].value == (
+        "Red Alert! Shields up! Local test coverage and agent-generated test comparison dashboard."
+    )
     app.text_input[0].input(str(project))
     app.button[0].click().run()
     assert not app.exception

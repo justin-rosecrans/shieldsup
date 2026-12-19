@@ -71,8 +71,8 @@ def _run(service: Service, run: Run) -> None:
 
 def main() -> None:
     st.set_page_config(page_title="shieldsup", page_icon=":material/shield:", layout="wide")
-    st.title("shieldsup")
-    st.caption("Local test coverage and agent-generated test comparison dashboard")
+    st.title(":material/shield: shieldsup")
+    st.caption("Red Alert! Shields up! Local test coverage and agent-generated test comparison dashboard.")
     service = Service(default_data_dir())
 
     st.header("Import a project")

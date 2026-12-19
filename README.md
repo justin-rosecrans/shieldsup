@@ -1,6 +1,6 @@
 # shieldsup
 
-A dashboard that imports a project from a Git URL and shows current test coverage
+Shields up captain! A dashboard that imports a project from a Git URL and shows current test coverage
 for unit, integration, accessibility, and end-to-end (e2e) tests. It also shows
 what changes when AI agents generate new tests. The dashboard is intended to
 support multiple languages; the first implementation targets JavaScript and

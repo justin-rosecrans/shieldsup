@@ -1,12 +1,14 @@
 """Streamlit UI for importing projects and inspecting run history."""
 
+from html import escape
 from pathlib import Path
+from urllib.parse import quote
 
 import streamlit as st
 
 from shieldsup.adapters import adapters
 from shieldsup.git import ProjectError
-from shieldsup.models import CategoryResult, Run, RunKind, Status
+from shieldsup.models import CategoryResult, Coverage, Run, RunKind, Status
 from shieldsup.service import Service, default_data_dir
 
 
@@ -22,14 +24,55 @@ def _metric(value: float | int | None) -> str:
     return "Not reported" if value is None else f"{value:g}%"
 
 
-def _result(result: CategoryResult) -> None:
+def _shield(metric: str, value: float | None) -> str:
+    if value is None:
+        color, fill, label = "#64748b", "#f1f5f9", "Not reported"
+        shape = '<path d="M32 4 56 13v15c0 13-9 23-24 31C17 51 8 41 8 28V13Z" stroke-dasharray="4 3"/>'
+    elif value < 60:
+        color, fill, label = "#b91c1c", "#fee2e2", "Bad coverage"
+        shape = ('<path d="M32 4 8 13v15c0 13 9 23 24 31l-5-13 6-10-8-8 7-9Z"/>'
+                 '<path d="M32 4 56 13v15c0 13-9 23-24 31l5-13-6-10 8-8-7-9Z"/>')
+    elif value < 80:
+        color, fill, label = "#92400e", "#fef3c7", "Almost good coverage"
+        shape = ('<path d="M32 4 56 13v15c0 13-9 23-24 31C17 51 8 41 8 28V13Z"/>'
+                 '<path d="m32 5-3 10 6 6-3 5m1 31 3-7" fill="none" stroke-width="3" stroke-linecap="round" '
+                 'stroke-linejoin="round"/>')
+    else:
+        color, fill, label = "#15803d", "#dcfce7", "Great coverage"
+        shape = '<path d="M32 4 56 13v15c0 13-9 23-24 31C17 51 8 41 8 28V13Z"/>'
+    percent = _metric(value) if value is not None else "—"
+    description = f"{metric}: {_metric(value)}" if value is not None else f"{metric}: Not reported"
+    if value is not None:
+        description += f", {label}"
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">'
+        f'<g fill="{fill}" stroke="{color}" stroke-width="2.5" stroke-linejoin="round">{shape}</g>'
+        f'<text x="32" y="38" text-anchor="middle" fill="{color}" font-family="system-ui,sans-serif" '
+        f'font-size="14" font-weight="700">{escape(percent)}</text></svg>'
+    )
+    return (
+        '<div style="width:100%;min-width:70px;max-width:145px;text-align:center;'
+        'font-family:inherit;line-height:1.25">'
+        f'<div style="font-size:0.82rem;font-weight:600;margin-bottom:0.15rem">{escape(metric)}</div>'
+        f'<img src="data:image/svg+xml,{quote(svg, safe="")}" width="64" height="64" '
+        f'alt="{escape(description)}" aria-label="{escape(description)}" style="display:block;margin:auto">'
+        f'<div style="font-size:0.72rem;font-weight:600">{escape(label)}</div></div>'
+    )
+
+
+def _coverage(coverage: Coverage) -> None:
+    shields = "".join(_shield(key.capitalize(), value) for key, value in vars(coverage).items())
+    st.html('<div class="shieldsup-coverage" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));'
+            f'gap:0.75rem;justify-items:center;margin:0.6rem 0">{shields}</div>')
+
+
+def _result(service: Service, result: CategoryResult) -> None:
     st.markdown(f"**{result.category.value.upper()}** — {LABELS[result.status]}")
     st.caption(f"Adapter: {result.adapter}")
     if result.message:
         st.write(result.message)
     if result.coverage is not None:
-        for key, value in vars(result.coverage).items():
-            st.write(f"{key.capitalize()}: {_metric(value)}")
+        _coverage(result.coverage)
     else:
         st.write("Code coverage: Not reported")
     if result.tests is not None:
@@ -47,7 +90,8 @@ def _result(result: CategoryResult) -> None:
     for failure in result.failures:
         st.error(failure)
     for artifact in result.artifacts:
-        st.write(f"Artifact: {artifact}")
+        st.download_button(f"Download {Path(artifact).name}", service.storage.artifact(artifact),
+                           file_name=Path(artifact).name, key=f"download-{artifact}")
 
 
 def _run(service: Service, run: Run) -> None:
@@ -63,7 +107,7 @@ def _run(service: Service, run: Run) -> None:
     for index, result in enumerate(run.results):
         with columns[index % 2]:
             with st.container(border=True):
-                _result(result)
+                _result(service, result)
     if run.artifact:
         st.download_button("Download report JSON", service.report(run.artifact), file_name=run.artifact,
                            mime="application/json", key=f"download-{run.id}")
@@ -106,6 +150,18 @@ def main() -> None:
     st.subheader("Runner configuration")
     checkout = Path(project.checkout)
     if checkout.is_dir():
+        if checkout.is_relative_to(service.storage.workspaces):
+            st.caption("Managed checkout:")
+            st.code(str(checkout), language=None)
+            if (checkout / "package.json").is_file():
+                if st.button("Install project dependencies"):
+                    with st.spinner("Installing project dependencies..."):
+                        try:
+                            message = service.install_dependencies(project.id)
+                        except (ProjectError, OSError) as error:
+                            st.error(str(error))
+                        else:
+                            st.success(message)
         for adapter in adapters():
             try:
                 configuration = adapter.detect(checkout)
@@ -132,7 +188,7 @@ def main() -> None:
             service.run(project.id, RunKind.DEMO)
         except (ProjectError, OSError) as error:
             st.error(str(error))
-    st.caption("Real runners and agent-generated tests are not implemented yet. Demo data is never project coverage.")
+    st.caption("Vitest and Playwright run in isolated copies. Install project dependencies first; local checkouts are never modified. Agent-generated tests are not implemented. Demo data is never project coverage.")
 
     st.header("Run history")
     runs = service.runs(project.id)

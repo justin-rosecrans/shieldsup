@@ -77,9 +77,13 @@ Open `http://localhost:8081`. Use `python -m shieldsup --help` for options
 such as `--port` and `--data-dir`. By default, project metadata is stored in
 `~/.shieldsup/shieldsup.sqlite3`, URL checkouts in `~/.shieldsup/workspaces`,
 and JSON run reports in `~/.shieldsup/artifacts`. Set `SHIELDSUP_DATA_DIR` to
-override this location. Git must be installed to import Git projects. Real
-JavaScript runners are not executed by this scaffold; Node.js and project
-dependencies will be separate prerequisites when those adapters are implemented.
+override this location. Git must be installed to import Git projects. Node.js,
+the project's package manager, and installed project dependencies are separate
+prerequisites for running JavaScript tests. For URL imports, use **Install project
+dependencies** in the dashboard to install them in the managed checkout shown
+there (the default location is `~/.shieldsup/workspaces/<project-id>`). For
+local imports, install dependencies yourself in the selected checkout; shieldsup
+does not modify it. No dependencies are installed automatically.
 
 ### Current scaffold
 
@@ -87,19 +91,30 @@ The first milestone is available: project import from a Git URL or a local
 directory (optionally with a branch, tag, or commit), project list, per-project
 run history, SQLite persistence, and downloadable JSON reports. URL imports
 and explicit local refs are checked out into the managed workspace; a local
-import without a ref is inspected read-only. The dashboard detects Vitest unit
-and integration scripts/configuration and Playwright configuration; it does not
-yet execute them. The accessibility adapter boundary is present, but `evinced`
-has not been confirmed and no substitute tool is used.
+import without a ref is inspected read-only. The dashboard executes configured
+Vitest unit/integration and Playwright e2e tests in disposable copies, so their
+output does not modify the selected checkout. Existing `node_modules` directories
+are copied into each disposable checkout so bundlers can resolve them inside the
+project; install dependencies before running. The accessibility adapter
+boundary is present, but `evinced` has not been confirmed and no substitute tool
+is used.
 
-Use **Run baseline inspection** to see configuration and unavailable runner
-statuses, or **Run demo (synthetic data)** to explore category cards and report
+Use **Run baseline inspection** to run configured adapters and see their results,
+or **Run demo (synthetic data)** to explore category cards and report
 history using the built-in fake adapter. Demo values are explicitly labeled and
 are never project coverage. Missing metrics appear as “Not reported”, distinct
 from a reported zero. A failed test can still have separately reported coverage;
-the status and failures are displayed independently. Real runner execution,
-agent generation, candidate comparison, and approval controls are future
-milestones.
+the status and failures are displayed independently. Each reported coverage
+metric has a percentage on a shield: red and broken below 60%, yellow and
+partially broken from 60% to below 80%, and green and intact at 80% or above.
+Missing metrics use a neutral shield and say “Not reported”; an actual zero is
+shown as 0% on a red shield. Vitest uses its JSON test
+reporter and Istanbul-compatible JSON summary for coverage; install
+`@vitest/coverage-v8` or `@vitest/coverage-istanbul` to enable coverage when
+the project does not already enable it. Playwright uses its JSON reporter; e2e
+coverage is not inferred from its test results. Runner reports and logs are
+downloadable from the dashboard and included in the JSON report as artifact paths. Agent generation, candidate
+comparison, and approval controls are future milestones.
 
 ### 1. Project import and coverage dashboard
 

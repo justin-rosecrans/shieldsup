@@ -71,6 +71,22 @@ def test_import_git_url_and_branch_in_managed_checkout(tmp_path: Path, repositor
     assert service.run(project.id).baseline_commit == feature
 
 
+def test_install_dependencies_only_in_managed_checkout(tmp_path: Path, repository: Path, monkeypatch) -> None:
+    service = Service(tmp_path / "data")
+    project = service.import_project(repository.as_uri())
+    local = service.import_project(str(repository))
+    calls = []
+    monkeypatch.setattr("shieldsup.service.shutil.which", lambda command: command)
+    monkeypatch.setattr("shieldsup.service.subprocess.run", lambda command, **kwargs:
+                        calls.append((command, kwargs)) or subprocess.CompletedProcess(command, 0, "", ""))
+    assert "npm install" in service.install_dependencies(project.id)
+    assert calls[0][0] == ["npm", "install"]
+    assert calls[0][1]["cwd"] == Path(project.checkout)
+    with pytest.raises(ProjectError, match="will not modify"):
+        service.install_dependencies(local.id)
+    assert len(calls) == 1
+
+
 def test_local_ref_checkout_does_not_modify_original(tmp_path: Path, repository: Path) -> None:
     service = Service(tmp_path / "data")
     initial = git(repository, "rev-parse", "HEAD")

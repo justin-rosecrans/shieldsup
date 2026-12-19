@@ -114,6 +114,12 @@ class Storage:
             raise ValueError("Invalid report filename.")
         return (self.artifacts / filename).read_text(encoding="utf-8")
 
+    def artifact(self, filename: str) -> bytes:
+        path = Path(filename)
+        if path.is_absolute() or len(path.parts) != 2 or ".." in path.parts:
+            raise ValueError("Invalid artifact filename.")
+        return (self.artifacts / path).read_bytes()
+
     def runs(self, project_id: str) -> list[Run]:
         with self._connect() as connection:
             rows = connection.execute("SELECT * FROM runs WHERE project_id = ? ORDER BY created_at DESC",

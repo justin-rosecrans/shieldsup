@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Protocol
 
 from shieldsup.models import AccessibilityResult, Category, CategoryResult, Coverage, Status, TestCounts
+from shieldsup.runners import run_adapter
 
 
 @dataclass(frozen=True)
@@ -21,7 +22,8 @@ class Adapter(Protocol):
 
     def detect(self, project: Path) -> Configuration: ...
 
-    def run(self, project: Path, configuration: Configuration) -> CategoryResult: ...
+    def run(self, project: Path, configuration: Configuration,
+            artifacts: Path | None = None) -> CategoryResult: ...
 
 
 def _manifest(path: Path) -> dict:
@@ -94,15 +96,15 @@ class PlannedAdapter:
     def detect(self, project: Path) -> Configuration:
         return _configuration(project, self.category)
 
-    def run(self, project: Path, configuration: Configuration) -> CategoryResult:
+    def run(self, project: Path, configuration: Configuration,
+            artifacts: Path | None = None) -> CategoryResult:
         if not configuration.configured:
             if self.category == Category.ACCESSIBILITY:
                 message = "Accessibility adapter is unavailable: the evinced package, command, and report format have not been confirmed."
                 return CategoryResult(self.category, self.name, Status.UNAVAILABLE, message)
             return CategoryResult(self.category, self.name, Status.NOT_CONFIGURED,
                                   "No supported runner configuration was found.")
-        return CategoryResult(self.category, self.name, Status.UNAVAILABLE,
-                              f"Runner execution is not implemented yet ({configuration.source}).")
+        return run_adapter(project, configuration, self.category, self.name, artifacts)
 
 
 @dataclass
@@ -113,7 +115,8 @@ class FakeAdapter:
     def detect(self, project: Path) -> Configuration:
         return Configuration(True, "synthetic fixture", "built-in demo")
 
-    def run(self, project: Path, configuration: Configuration) -> CategoryResult:
+    def run(self, project: Path, configuration: Configuration,
+            artifacts: Path | None = None) -> CategoryResult:
         if self.category in (Category.UNIT, Category.INTEGRATION):
             coverage = (Coverage(75, 50, 80, 70) if self.category == Category.UNIT
                         else Coverage(60, None, 65, None))

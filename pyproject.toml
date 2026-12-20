@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shieldsup"
+version = "0.1.0"
+description = "A local dashboard for test coverage and AI-generated tests"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["streamlit>=1.40,<2"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3,<10"]
+
+[project.scripts]
+shieldsup = "shieldsup.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["shieldsup*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

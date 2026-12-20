@@ -99,20 +99,32 @@ project; install dependencies before running. The accessibility adapter
 boundary is present, but `evinced` has not been confirmed and no substitute tool
 is used.
 
+For a previously imported Git URL, importing it again or using **Refresh Git
+checkout** fetches the latest commit for the selected branch or default branch.
+An explicit commit stays fixed; a branch ref is refreshed without discarding
+installed dependencies. Run **Run baseline inspection** afterward to update the
+results. Previous runs retain their captured baseline commit and reports.
+
 Use **Run baseline inspection** to run configured adapters and see their results,
 or **Run demo (synthetic data)** to explore category cards and report
 history using the built-in fake adapter. Demo values are explicitly labeled and
 are never project coverage. Missing metrics appear as “Not reported”, distinct
 from a reported zero. A failed test can still have separately reported coverage;
-the status and failures are displayed independently. Each reported coverage
+the status and failures are displayed independently. Test results show passed,
+failed, total, and skipped counts when the runner reports them. Each reported coverage
 metric has a percentage on a shield: red and broken below 60%, yellow and
 partially broken from 60% to below 80%, and green and intact at 80% or above.
 Missing metrics use a neutral shield and say “Not reported”; an actual zero is
 shown as 0% on a red shield. Vitest uses its JSON test
 reporter and Istanbul-compatible JSON summary for coverage; install
-`@vitest/coverage-v8` or `@vitest/coverage-istanbul` to enable coverage when
-the project does not already enable it. Playwright uses its JSON reporter; e2e
-coverage is not inferred from its test results. Runner reports and logs are
+`@vitest/coverage-v8` (matching the project's Vitest version, for example
+`npm install -D @vitest/coverage-v8@4.1.12` for Vitest 4.1.12) or
+`@vitest/coverage-istanbul` to enable coverage when the project does not already
+enable it. The shields display the `total` percentages for lines, branches,
+functions, and statements from `coverage-summary.json`; file-level percentages
+are never averaged to replace a missing total. Vitest is asked to report
+coverage even when tests fail, so those results can be shown separately.
+Playwright uses its JSON reporter; e2e coverage is not inferred from its test results. Runner reports and logs are
 downloadable from the dashboard and included in the JSON report as artifact paths. Agent generation, candidate
 comparison, and approval controls are future milestones.
 

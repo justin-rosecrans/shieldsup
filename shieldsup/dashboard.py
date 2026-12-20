@@ -1,5 +1,6 @@
 """Streamlit UI for importing projects and inspecting run history."""
 
+from decimal import Decimal
 from html import escape
 from pathlib import Path
 from urllib.parse import quote
@@ -7,7 +8,7 @@ from urllib.parse import quote
 import streamlit as st
 
 from shieldsup.adapters import adapters
-from shieldsup.git import ProjectError
+from shieldsup.git import ProjectError, is_git_url
 from shieldsup.models import CategoryResult, Coverage, Run, RunKind, Status
 from shieldsup.service import Service, default_data_dir
 
@@ -21,7 +22,12 @@ LABELS = {
 
 
 def _metric(value: float | int | None) -> str:
-    return "Not reported" if value is None else f"{value:g}%"
+    if value is None:
+        return "Not reported"
+    text = format(Decimal(str(value)), "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return f"{text}%"
 
 
 def _shield(metric: str, value: float | None) -> str:
@@ -44,11 +50,12 @@ def _shield(metric: str, value: float | None) -> str:
     description = f"{metric}: {_metric(value)}" if value is not None else f"{metric}: Not reported"
     if value is not None:
         description += f", {label}"
+    font_size = 14 if len(percent) <= 6 else max(8, 84 // len(percent))
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">'
         f'<g fill="{fill}" stroke="{color}" stroke-width="2.5" stroke-linejoin="round">{shape}</g>'
         f'<text x="32" y="38" text-anchor="middle" fill="{color}" font-family="system-ui,sans-serif" '
-        f'font-size="14" font-weight="700">{escape(percent)}</text></svg>'
+        f'font-size="{font_size}" font-weight="700">{escape(percent)}</text></svg>'
     )
     return (
         '<div style="width:100%;min-width:70px;max-width:145px;text-align:center;'
@@ -76,8 +83,11 @@ def _result(service: Service, result: CategoryResult) -> None:
     else:
         st.write("Code coverage: Not reported")
     if result.tests is not None:
-        st.write(f"Tests: {result.tests.passed if result.tests.passed is not None else 'not reported'} passed / "
-                 f"{result.tests.failed if result.tests.failed is not None else 'not reported'} failed")
+        tests = result.tests
+        st.write(f"Tests: {tests.passed if tests.passed is not None else 'not reported'} passed / "
+                 f"{tests.failed if tests.failed is not None else 'not reported'} failed"
+                 f" / {tests.total if tests.total is not None else 'not reported'} total"
+                 f" / {tests.skipped if tests.skipped is not None else 'not reported'} skipped")
     if result.accessibility is not None:
         accessibility = result.accessibility
         st.write(f"Accessibility checks: {accessibility.checks if accessibility.checks is not None else 'not reported'}; "
@@ -143,8 +153,18 @@ def main() -> None:
     selected = st.session_state.get("project")
     index = next((i for i, project in enumerate(projects) if project.id == selected), 0)
     project = st.selectbox("Project", projects, index=index, format_func=lambda item: f"{item.name} ({item.source})")
+    project = next(item for item in projects if item.id == project.id)
     st.session_state["project"] = project.id
     st.caption(f"Source: {project.source}")
+    if is_git_url(project.source):
+        if st.button("Refresh Git checkout"):
+            try:
+                refreshed = service.refresh_project(project.id)
+            except (ProjectError, OSError) as error:
+                st.error(str(error))
+            else:
+                project = refreshed
+                st.success(f"Git checkout refreshed to {refreshed.commit}. Run baseline inspection to update results.")
     st.caption(f"Baseline commit: {project.commit or 'Not a Git repository'}")
 
     st.subheader("Runner configuration")

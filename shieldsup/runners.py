@@ -290,14 +290,18 @@ def run_adapter(project: Path, configuration: "Configuration", category: Categor
             _checkout(project, checkout)
             reports.mkdir()
             command = _command(checkout, configuration)
+            coverage_requested = category != Category.E2E and _coverage_requested(checkout, configuration)
             if category == Category.E2E:
                 arguments = ["--reporter=json", _path_argument("--output", reports / "playwright-results", checkout)]
             else:
-                arguments = ["--reporter=json", _path_argument("--outputFile", output, checkout),
-                             "--coverage.reporter=json-summary",
-                             _path_argument("--coverage.reportsDirectory", reports, checkout)]
-                if _coverage_requested(checkout, configuration):
+                arguments = ["--reporter=json", _path_argument("--outputFile", output, checkout)]
+                if coverage_requested:
+                    # Vitest's bare flag resets earlier dotted coverage options.
                     arguments.append("--coverage")
+                arguments.extend(["--coverage.reporter=json-summary",
+                                  _path_argument("--coverage.reportsDirectory", reports, checkout)])
+                if coverage_requested:
+                    arguments.append("--coverage.reportOnFailure")
             environment = os.environ.copy()
             environment["CI"] = "true"
             environment["NO_COLOR"] = "1"
@@ -317,6 +321,13 @@ def run_adapter(project: Path, configuration: "Configuration", category: Categor
                 log.write_text(f"{process.stdout}\n{process.stderr}", encoding="utf-8")
                 output = _find(checkout, output)
                 summary = _find(checkout, summary)
+                if category != Category.E2E:
+                    try:
+                        coverage_report = _read(summary)
+                        if coverage_report is not None:
+                            coverage = _coverage(coverage_report)
+                    except ValueError as error:
+                        message = str(error)
                 try:
                     report = _read(output)
                 except ValueError as error:
@@ -327,12 +338,6 @@ def run_adapter(project: Path, configuration: "Configuration", category: Categor
                             tests, failures = _playwright(report)
                         else:
                             tests, failures = _vitest(report)
-                            try:
-                                coverage_report = _read(summary)
-                                if coverage_report is not None:
-                                    coverage = _coverage(coverage_report)
-                            except ValueError as error:
-                                message = str(error)
                         if tests is not None or failures:
                             status = Status.MEASURED
                         else:
@@ -365,7 +370,9 @@ def run_adapter(project: Path, configuration: "Configuration", category: Categor
                 if artifact:
                     files.append(artifact)
             if (not message or message == "Runner completed.") and status == Status.MEASURED and category != Category.E2E and coverage is None:
-                message = ("Runner completed; code coverage was not reported. Install @vitest/coverage-v8 "
+                message = ("Runner completed; code coverage was not reported. Verify the Vitest coverage configuration "
+                           "and provider installation." if coverage_requested else
+                           "Runner completed; code coverage was not reported. Install @vitest/coverage-v8 "
                            "or @vitest/coverage-istanbul to enable coverage.")
         except (OSError, ValueError) as error:
             status, message = Status.FAILED, f"Cannot execute runner: {error}"

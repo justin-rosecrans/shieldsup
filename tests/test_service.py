@@ -71,6 +71,86 @@ def test_import_git_url_and_branch_in_managed_checkout(tmp_path: Path, repositor
     assert service.run(project.id).baseline_commit == feature
 
 
+def test_reimport_and_refresh_git_url_pick_up_new_tests_without_losing_history(tmp_path: Path, repository: Path) -> None:
+    service = Service(tmp_path / "data")
+    project = service.import_project(repository.as_uri(), "main")
+    first = service.run(project.id)
+    checkout = Path(project.checkout)
+    dependency = checkout / "node_modules" / "marker.txt"
+    dependency.parent.mkdir()
+    dependency.write_text("installed", encoding="utf-8")
+    (repository / "new.test.ts").write_text("new test", encoding="utf-8")
+    git(repository, "add", ".")
+    git(repository, "commit", "-m", "Add another test")
+    latest = git(repository, "rev-parse", "HEAD")
+    assert git(checkout, "rev-parse", "HEAD") == project.commit
+
+    refreshed = service.import_project(repository.as_uri(), "main")
+    assert refreshed.id == project.id
+    assert refreshed.commit == latest
+    assert git(checkout, "rev-parse", "HEAD") == latest
+    assert (checkout / "new.test.ts").is_file()
+    assert dependency.read_text(encoding="utf-8") == "installed"
+    assert service.projects() == [refreshed]
+    assert service.runs(project.id) == [first]
+    assert first.baseline_commit == project.commit
+    assert service.run(project.id).baseline_commit == latest
+
+    (repository / "another.test.ts").write_text("another test", encoding="utf-8")
+    git(repository, "add", ".")
+    git(repository, "commit", "-m", "Add a third test")
+    latest = git(repository, "rev-parse", "HEAD")
+    assert service.refresh_project(project.id).commit == latest
+    assert service.refresh_project(project.id).commit == latest
+    assert (checkout / "another.test.ts").is_file()
+
+
+def test_default_branch_refreshes_but_pinned_commit_and_local_ref_do_not(tmp_path: Path, repository: Path) -> None:
+    service = Service(tmp_path / "data")
+    default = service.import_project(repository.as_uri())
+    pinned = service.import_project(repository.as_uri(), default.commit)
+    local = service.import_project(str(repository), "main")
+    (repository / "new.test.ts").write_text("new test", encoding="utf-8")
+    git(repository, "add", ".")
+    git(repository, "commit", "-m", "Add a test")
+    latest = git(repository, "rev-parse", "HEAD")
+
+    assert service.import_project(repository.as_uri()).commit == latest
+    assert service.import_project(repository.as_uri(), pinned.ref).commit == pinned.commit
+    assert not (Path(pinned.checkout) / "new.test.ts").exists()
+    with pytest.raises(ProjectError, match="Git URL"):
+        service.refresh_project(local.id)
+    assert service.import_project(str(repository), "main") == local
+    assert not (Path(local.checkout) / "new.test.ts").exists()
+
+
+def test_refresh_preserves_matching_dependency_edits_and_rejects_conflicts(tmp_path: Path, repository: Path) -> None:
+    service = Service(tmp_path / "data")
+    project = service.import_project(repository.as_uri(), "main")
+    checkout = Path(project.checkout)
+    manifest = checkout / "package.json"
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace('"vitest": "1"', '"vitest": "2"'), encoding="utf-8")
+    (repository / "package.json").write_text(manifest.read_text(encoding="utf-8"), encoding="utf-8")
+    git(repository, "add", ".")
+    git(repository, "commit", "-m", "Update dependency")
+    latest = git(repository, "rev-parse", "HEAD")
+
+    assert service.refresh_project(project.id).commit == latest
+    assert '"vitest": "2"' in manifest.read_text(encoding="utf-8")
+    assert git(checkout, "status", "--porcelain") == ""
+
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace('"vitest": "2"', '"vitest": "3"'), encoding="utf-8")
+    (repository / "package.json").write_text(manifest.read_text(encoding="utf-8").replace('"vitest": "3"', '"vitest": "4"'),
+                                             encoding="utf-8")
+    git(repository, "add", ".")
+    git(repository, "commit", "-m", "Another dependency update")
+    with pytest.raises(ProjectError, match="local changes overlap with upstream in package.json"):
+        service.refresh_project(project.id)
+    assert git(checkout, "rev-parse", "HEAD") == latest
+    assert '"vitest": "3"' in manifest.read_text(encoding="utf-8")
+    assert service.projects()[0].commit == latest
+
+
 def test_install_dependencies_only_in_managed_checkout(tmp_path: Path, repository: Path, monkeypatch) -> None:
     service = Service(tmp_path / "data")
     project = service.import_project(repository.as_uri())

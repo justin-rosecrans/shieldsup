@@ -79,6 +79,10 @@ class Storage:
             row = connection.execute("SELECT * FROM projects WHERE source = ? AND ref = ?", (source, ref)).fetchone()
         return self._project(row) if row is not None else None
 
+    def update_project_commit(self, project_id: str, commit: str) -> None:
+        with self._connect() as connection:
+            connection.execute("UPDATE projects SET commit_hash = ? WHERE id = ?", (commit, project_id))
+
     @staticmethod
     def _project(row: sqlite3.Row) -> Project:
         return Project(row["id"], row["name"], row["source"], row["ref"], row["checkout"],

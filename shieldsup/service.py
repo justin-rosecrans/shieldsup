@@ -8,7 +8,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from shieldsup.adapters import adapters
-from shieldsup.git import ProjectError, checkout_source, commit, normalize_source, remove_checkout, validate_ref
+from shieldsup.git import (ProjectError, checkout_source, commit, is_git_url, normalize_source,
+                            refresh_checkout, remove_checkout, validate_ref)
 from shieldsup.models import CategoryResult, Project, Run, RunKind, Status, new_id, now
 from shieldsup.runners import install_command
 from shieldsup.storage import Storage
@@ -27,7 +28,7 @@ class Service:
         ref = validate_ref(ref)
         existing = self.storage.find_project(source.value, ref)
         if existing:
-            return existing
+            return self.refresh_project(existing.id) if source.kind == "url" else existing
         if source.kind == "local" and (Path(source.value) == self.storage.root
                                        or Path(source.value) in self.storage.root.parents):
             raise ProjectError("The shieldsup data directory cannot be inside the imported checkout.")
@@ -41,6 +42,18 @@ class Service:
             remove_checkout(target)
             raise
         return project
+
+    def refresh_project(self, project_id: str) -> Project:
+        project = self.storage.project(project_id)
+        if project is None:
+            raise ProjectError("Project not found.")
+        if (not Path(project.checkout).is_relative_to(self.storage.workspaces)
+                or not is_git_url(project.source)):
+            raise ProjectError("Only managed Git URL checkouts can be refreshed.")
+        baseline = refresh_checkout(Path(project.checkout), project.ref)
+        if baseline != project.commit:
+            self.storage.update_project_commit(project.id, baseline)
+        return replace(project, commit=baseline)
 
     def projects(self) -> list[Project]:
         return self.storage.projects()

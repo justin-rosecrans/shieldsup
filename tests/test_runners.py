@@ -8,7 +8,7 @@ import pytest
 
 from shieldsup.adapters import PlannedAdapter
 from shieldsup.models import Category, Status
-from shieldsup.runners import _command, _playwright, _vitest, install_command
+from shieldsup.runners import _command, _coverage, _playwright, _vitest, install_command
 from shieldsup.service import Service
 
 
@@ -26,8 +26,13 @@ const value = (prefix) => args.find(arg => arg.startsWith(prefix))?.slice(prefix
 if (process.env.PLAYWRIGHT_JSON_OUTPUT_FILE) {
   fs.writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE, JSON.stringify(REPORT));
 } else {
-  fs.writeFileSync(value('--outputFile='), JSON.stringify(REPORT));
-  if (args.includes('--coverage')) {
+  if (REPORT !== null) {
+    fs.writeFileSync(value('--outputFile='), JSON.stringify(REPORT));
+  }
+  const coverageIndex = args.indexOf('--coverage');
+  const reporterIndex = args.findIndex(arg => arg.startsWith('--coverage.reporter='));
+  if (coverageIndex >= 0 && coverageIndex < reporterIndex && COVERAGE !== null &&
+      (!EXIT || args.includes('--coverage.reportOnFailure'))) {
     fs.writeFileSync(value('--coverage.reportsDirectory=') + '/coverage-summary.json', JSON.stringify(COVERAGE));
   }
 }
@@ -47,6 +52,21 @@ def test_vitest_counts_coverage_and_failures_are_independent() -> None:
                                }]}]})
     assert (tests.total, tests.passed, tests.failed, tests.skipped) == (4, 2, 1, 1)
     assert failures == ("suite > case: assertion failed",)
+
+
+def test_vitest_coverage_uses_total_percentages_not_file_averages() -> None:
+    coverage = _coverage({
+        "total": {"lines": {"pct": 80.12, "covered": 100, "total": 123},
+                  "branches": {"pct": 0}, "functions": {"pct": 100},
+                  "statements": {"pct": 75.5}},
+        "src/first.ts": {"lines": {"pct": 0}, "branches": {"pct": 100}},
+        "src/second.ts": {"lines": {"pct": 100}, "branches": {"pct": 100}},
+    })
+    assert (coverage.lines, coverage.branches, coverage.functions, coverage.statements) == (80.12, 0, 100, 75.5)
+    assert _coverage({"src/first.ts": {"lines": {"pct": 100}}}) is None
+    assert _coverage({"total": {"lines": {"pct": 0}, "branches": {"covered": 2, "total": 3}}}).branches is None
+    with pytest.raises(ValueError, match="Invalid lines coverage percentage"):
+        _coverage({"total": {"lines": {"pct": 101}}})
 
 
 def test_playwright_counts_nested_failures_and_flaky_retries() -> None:
@@ -78,7 +98,7 @@ def test_real_scripts_report_results_without_modifying_local_checkout(tmp_path: 
     _runner(project, "vitest", {"numTotalTests": 1, "numPassedTests": 1, "numFailedTests": 0,
                                 "numPendingTests": 0, "numTodoTests": 0},
             {"total": {"lines": {"pct": 0}, "branches": {"pct": 75},
-                        "functions": {"pct": 100}}})
+                        "functions": {"pct": 100}}, "src/example.ts": {"statements": {"pct": 90}}})
     _runner(project, "vitest-fail", {"numTotalTests": 1, "numPassedTests": 0, "numFailedTests": 1,
                               "numPendingTests": 0, "testResults": [{"assertionResults": [{
                                   "status": "failed", "title": "broken", "failureMessages": ["error"],
@@ -103,6 +123,36 @@ def test_real_scripts_report_results_without_modifying_local_checkout(tmp_path: 
     assert service.storage.artifact(unit.artifacts[0])
     assert b"runner log" in service.storage.artifact(unit.artifacts[-1])
     assert service.runs(imported.id)[0] == run
+
+
+@pytest.mark.skipif(not shutil.which("node") or not shutil.which("npm"), reason="Node and npm required")
+def test_vitest_coverage_is_preserved_when_test_report_is_missing(tmp_path: Path) -> None:
+    _manifest(tmp_path, {"test": "node vitest.cjs"}, {"@vitest/coverage-v8": "4.1.12"})
+    _runner(tmp_path, "vitest", None, {"total": {"lines": {"pct": 82.75}, "branches": {"pct": 0},
+                                                "functions": {"pct": 100}, "statements": {"pct": 75}}})
+    adapter = PlannedAdapter(Category.UNIT, "vitest-unit")
+    result = adapter.run(tmp_path, adapter.detect(tmp_path), tmp_path / "artifacts")
+    assert result.status == Status.UNAVAILABLE
+    assert result.tests is None
+    assert (result.coverage.lines, result.coverage.branches, result.coverage.functions,
+            result.coverage.statements) == (82.75, 0, 100, 75)
+    assert "unit-coverage.json" in result.artifacts[0]
+
+
+@pytest.mark.skipif(not shutil.which("node") or not shutil.which("npm"), reason="Node and npm required")
+def test_vitest_requests_coverage_even_when_tests_fail(tmp_path: Path) -> None:
+    _manifest(tmp_path, {"test": "node vitest-fail.cjs"}, {"@vitest/coverage-v8": "4.1.12"})
+    _runner(tmp_path, "vitest-fail", {"numTotalTests": 1, "numFailedTests": 1, "testResults": [{
+        "assertionResults": [{"status": "failed", "title": "broken", "failureMessages": ["error"]}],
+    }]}, {"total": {"lines": {"pct": 60}, "branches": {"pct": 75},
+                     "functions": {"pct": 80}, "statements": {"pct": 90}}})
+    adapter = PlannedAdapter(Category.UNIT, "vitest-unit")
+    result = adapter.run(tmp_path, adapter.detect(tmp_path))
+    assert result.status == Status.FAILED
+    assert result.tests.failed == 1
+    assert result.failures == ("broken: error",)
+    assert (result.coverage.lines, result.coverage.branches, result.coverage.functions,
+            result.coverage.statements) == (60, 75, 80, 90)
 
 
 @pytest.mark.skipif(not shutil.which("npm"), reason="npm required")

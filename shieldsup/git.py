@@ -21,6 +21,10 @@ class Source:
     name: str
 
 
+def is_git_url(value: str) -> bool:
+    return "://" in value or re.fullmatch(r"[^@\s/:]+@[^:\s/]+:[^\s]+", value) is not None
+
+
 def normalize_source(value: str) -> Source:
     value = value.strip()
     if not value or "\x00" in value:
@@ -149,3 +153,42 @@ def checkout_source(source: Source, ref: str, target: Path) -> tuple[Path, str |
     except (ProjectError, OSError):
         remove_checkout(target)
         raise
+
+
+def refresh_checkout(path: Path, ref: str) -> str:
+    if not path.is_dir():
+        raise ProjectError(f"Project checkout is no longer available: {path}")
+    _git(path, "fetch", "--tags", "origin", timeout=120)
+    if ref.startswith("refs/heads/"):
+        ref = ref.removeprefix("refs/heads/")
+        target = f"refs/remotes/origin/{ref}"
+    elif ref.startswith("refs/"):
+        target = ref
+    elif ref:
+        remote = f"refs/remotes/origin/{ref}"
+        branches = _git(path, "for-each-ref", "--format=%(refname)", remote).splitlines()
+        target = remote if remote in branches else ref
+    else:
+        _git(path, "remote", "set-head", "origin", "--auto", timeout=120)
+        target = "refs/remotes/origin/HEAD"
+    baseline = commit(path, target)
+    if not baseline:
+        raise ProjectError("The Git repository has no commits.")
+    if commit(path) == baseline:
+        return baseline
+    upstream = set(_git(path, "diff", "--name-only", "-z", "HEAD", baseline).split("\0"))
+    local = set(_git(path, "diff", "--name-only", "-z", "HEAD").split("\0"))
+    overlapping = sorted((upstream & local) - {""})
+    for name in overlapping:
+        if not (path / name).is_file():
+            raise ProjectError(f"Cannot refresh Git checkout: local changes overlap with upstream in {name}.")
+        target_files = _git(path, "ls-tree", "--name-only", "-z", baseline, "--", name).split("\0")
+        if name not in target_files:
+            raise ProjectError(f"Cannot refresh Git checkout: local changes overlap with upstream in {name}.")
+        working = _git(path, "hash-object", f"--path={name}", "--", name)
+        incoming = _git(path, "rev-parse", f"{baseline}:{name}")
+        if working != incoming:
+            raise ProjectError(f"Cannot refresh Git checkout: local changes overlap with upstream in {name}.")
+    # Git's merge checkout accepts identical local and incoming edits without discarding either.
+    _git(path, "checkout", "--detach", *(["--merge"] if overlapping else []), baseline)
+    return baseline
